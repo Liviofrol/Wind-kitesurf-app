@@ -304,7 +304,251 @@ No Ceará, os ventos predominantes são os **Alísios de Sudeste (SE)** e **Lest
 
 ---
 
-## Exemplo de Mensagem WhatsApp
+## Integração com KiteRadar (Dados em Tempo Real)
+
+O KiteRadar/WindRadar é uma plataforma brasileira com **sensores de vento em tempo real** e **câmeras ao vivo** em diversos spots.
+
+### Dados Disponíveis no Dashboard KiteRadar
+
+| Dado | Descrição |
+|------|-----------|
+| **Velocidade Atual** | Vento em tempo real do sensor (knots) |
+| **Velocidade Média** | Média dos últimos minutos |
+| **Rajadas (Gusts)** | Picos de vento |
+| **Direção** | Direção do vento em graus e cardinal |
+| **Temperatura** | Temperatura ambiente |
+| **Câmera ao Vivo** | Link para visualização em tempo real |
+| **Timestamp** | Horário da última leitura |
+
+### Estrutura do Link do Dashboard
+
+```
+https://view.kiteradar.com.br/v1/dashboard/{JWT_TOKEN}
+```
+
+O JWT token contém:
+- `id`: ID do spot/sensor
+- `sub`: ID do usuário
+- `exp`: Timestamp de expiração
+- `origin`: "dashboard"
+
+### Spots KiteRadar no Ceará (Exemplos)
+
+| Spot | ID Provável | Câmera |
+|------|-------------|--------|
+| Cumbuco | 186 | Sim |
+| Taíba | - | Verificar |
+| Paracuru | - | Verificar |
+| Cauípe | - | Verificar |
+
+> **Nota**: Para obter os IDs dos spots e links permanentes das câmeras, é necessário ter uma conta no KiteRadar e verificar os endpoints disponíveis.
+
+---
+
+## Estratégia de Dados: Híbrida
+
+### Combinação Recomendada
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    FONTES DE DADOS                               │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  ┌─────────────────┐              ┌─────────────────┐           │
+│  │   OPEN-METEO    │              │   KITERADAR     │           │
+│  │   (Previsão)    │              │  (Tempo Real)   │           │
+│  ├─────────────────┤              ├─────────────────┤           │
+│  │ • Previsão 7d   │              │ • Sensor atual  │           │
+│  │ • Tendência     │              │ • Câmera ao vivo│           │
+│  │ • Rajadas prev. │              │ • Dados locais  │           │
+│  │ • Gratuito      │              │ • Precisão alta │           │
+│  └────────┬────────┘              └────────┬────────┘           │
+│           │                                │                     │
+│           └──────────────┬─────────────────┘                     │
+│                          │                                       │
+│                          ▼                                       │
+│              ┌──────────────────────┐                           │
+│              │   N8N WORKFLOW       │                           │
+│              │   Combina + Formata  │                           │
+│              └──────────┬───────────┘                           │
+│                         │                                        │
+│                         ▼                                        │
+│              ┌──────────────────────┐                           │
+│              │  EVOLUTION API       │                           │
+│              │  (WhatsApp)          │                           │
+│              └──────────────────────┘                           │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### Quando Usar Cada Fonte
+
+| Cenário | Fonte Principal | Motivo |
+|---------|----------------|--------|
+| Relatório Diário (6h) | Open-Meteo | Previsão do dia todo |
+| Alerta Imediato | KiteRadar | Dados em tempo real |
+| Planejamento Semanal | Open-Meteo | Previsão 7-16 dias |
+| Verificação Antes de Ir | KiteRadar | Condição atual + câmera |
+
+---
+
+## Templates de Mensagem WhatsApp
+
+### Template 1: Relatório Diário (Manhã)
+
+```
+☀️ *PREVISÃO KITESURF - {DATA}*
+━━━━━━━━━━━━━━━━━━━━━━
+
+📍 *CUMBUCO*
+   💨 Vento: {VENTO_MIN}-{VENTO_MAX} kn
+   🧭 Direção: {DIRECAO} ({TIPO_VENTO})
+   🌬️ Rajadas: até {RAJADA_MAX} kn
+   🕐 Melhor horário: {HORA_PICO}
+   ⭐ Status: {STATUS}
+
+📍 *TAÍBA*
+   💨 Vento: {VENTO_MIN}-{VENTO_MAX} kn
+   🧭 Direção: {DIRECAO} ({TIPO_VENTO})
+   🌬️ Rajadas: até {RAJADA_MAX} kn
+   🕐 Melhor horário: {HORA_PICO}
+   ⭐ Status: {STATUS}
+
+━━━━━━━━━━━━━━━━━━━━━━
+📊 Fonte: Open-Meteo
+🔄 Próxima atualização: 12h
+
+Bons ventos! 🪁
+```
+
+### Template 2: Alerta de Condições Ideais
+
+```
+🚨 *ALERTA KITESURF* 🚨
+━━━━━━━━━━━━━━━━━━━━━━
+
+🔥 Condições EXCELENTES detectadas!
+
+📍 *{SPOT}*
+   💨 Vento AGORA: *{VENTO_ATUAL} kn*
+   🧭 Direção: {DIRECAO} ({TIPO_VENTO})
+   🌬️ Rajadas: {RAJADA} kn
+   🌡️ Temp: {TEMPERATURA}°C
+
+📹 *CÂMERA AO VIVO:*
+{LINK_CAMERA}
+
+⏰ Previsão: vento se mantém até {HORA_FIM}
+
+━━━━━━━━━━━━━━━━━━━━━━
+⚡ Sensor: KiteRadar (tempo real)
+
+Vai pra água! 🏄‍♂️
+```
+
+### Template 3: Resumo com Câmera (KiteRadar Style)
+
+```
+📡 *KITERADAR - {SPOT}*
+━━━━━━━━━━━━━━━━━━━━━━
+🕐 {TIMESTAMP}
+
+*CONDIÇÕES ATUAIS*
+┌────────────────────┐
+│ 💨 Vento:  *{VENTO} kn*    │
+│ 📊 Média:  {MEDIA} kn     │
+│ 🌬️ Rajada: {RAJADA} kn    │
+│ 🧭 Direção: {DIRECAO}°     │
+│ 🌡️ Temp:   {TEMP}°C       │
+└────────────────────┘
+
+{CLASSIFICACAO_VENTO}
+{STATUS_EMOJI} {STATUS_TEXTO}
+
+📹 *VER CÂMERA AO VIVO:*
+{LINK_CAMERA}
+
+━━━━━━━━━━━━━━━━━━━━━━
+_Dados: sensor em tempo real_
+```
+
+### Template 4: Comparativo Multi-Spot
+
+```
+🗺️ *MAPA DE VENTO - CEARÁ*
+━━━━━━━━━━━━━━━━━━━━━━
+📅 {DATA} | 🕐 {HORA}
+
+SPOT           VENTO   DIR    STATUS
+━━━━━━━━━━━━━━━━━━━━━━
+Cumbuco        {V1}kn  {D1}   {S1}
+Taíba          {V2}kn  {D2}   {S2}
+Paracuru       {V3}kn  {D3}   {S3}
+Pecém          {V4}kn  {D4}   {S4}
+Jericoacoara   {V5}kn  {D5}   {S5}
+Preá           {V6}kn  {D6}   {S6}
+
+━━━━━━━━━━━━━━━━━━━━━━
+🏆 *MELHOR SPOT AGORA:* {MELHOR_SPOT}
+📹 Câmera: {LINK_CAMERA_MELHOR}
+
+Legenda:
+🟢 Excelente | 🟡 Bom | 🔴 Fraco
+```
+
+---
+
+## Status e Emojis por Condição
+
+```javascript
+function getStatus(velocidade, tipoVento) {
+  // Status baseado na velocidade
+  if (velocidade < 10) {
+    return { emoji: '🔴', texto: 'FRACO', desc: 'Vento insuficiente' };
+  } else if (velocidade < 14) {
+    return { emoji: '🟡', texto: 'MARGINAL', desc: 'Kites grandes (14m+)' };
+  } else if (velocidade < 20) {
+    return { emoji: '🟢', texto: 'BOM', desc: 'Condições favoráveis' };
+  } else if (velocidade < 28) {
+    return { emoji: '💚', texto: 'EXCELENTE', desc: 'Condições ideais!' };
+  } else if (velocidade < 35) {
+    return { emoji: '🟠', texto: 'FORTE', desc: 'Riders experientes' };
+  } else {
+    return { emoji: '🔴', texto: 'PERIGOSO', desc: 'Não recomendado' };
+  }
+}
+
+function getTipoVentoEmoji(tipo) {
+  switch(tipo) {
+    case 'MARAL':
+      return '🌊 Maral (onshore)';
+    case 'LATERAL':
+      return '↔️ Lateral (side-shore) ✅';
+    case 'TERRAL':
+      return '⚠️ Terral (offshore) - CUIDADO!';
+    default:
+      return tipo;
+  }
+}
+```
+
+---
+
+## Links das Câmeras ao Vivo (Exemplos)
+
+Para incluir na mensagem, você precisará dos links permanentes das câmeras:
+
+| Spot | Plataforma | Exemplo de Link |
+|------|------------|-----------------|
+| Cumbuco | KiteRadar | `https://view.kiteradar.com.br/camera/cumbuco` |
+| Jericoacoara | Clima ao Vivo | `https://climaaovivo.com.br/ce/jericoacoara` |
+| Taíba | KiteRadar | Verificar disponibilidade |
+
+> **Ação Necessária**: Verificar com KiteRadar os links permanentes das câmeras ou usar a API para gerar links dinâmicos.
+
+---
+
+## Exemplo de Mensagem WhatsApp (Versão Simples)
 
 ```
 🌊 PREVISÃO KITESURF - 15/01/2025
@@ -332,3 +576,90 @@ No Ceará, os ventos predominantes são os **Alísios de Sudeste (SE)** e **Lest
 
 Bons ventos! 🪁
 ```
+
+---
+
+## Fluxo N8N Detalhado
+
+### Workflow 1: Relatório Diário (6:00 AM)
+
+```
+[Cron Trigger 6:00]
+    → [HTTP Request: Open-Meteo (todos os spots)]
+    → [Function: Processar dados + classificar vento]
+    → [Function: Gerar mensagem formatada]
+    → [HTTP Request: Evolution API - Enviar WhatsApp]
+```
+
+### Workflow 2: Monitoramento Contínuo (a cada 30 min)
+
+```
+[Cron Trigger */30 * * * *]
+    → [HTTP Request: Open-Meteo (hora atual)]
+    → [IF: Vento > 15 kn E Lateral/Maral?]
+        → SIM: [Function: Gerar alerta]
+               → [HTTP Request: Evolution API]
+        → NÃO: [NoOp]
+```
+
+### Workflow 3: Integração KiteRadar (se disponível API)
+
+```
+[Webhook: Receber dados KiteRadar]
+    → [Function: Processar dados tempo real]
+    → [IF: Condições ideais?]
+        → SIM: [Function: Gerar alerta + link câmera]
+               → [HTTP Request: Evolution API]
+        → NÃO: [NoOp]
+```
+
+---
+
+## Configuração Evolution API
+
+### Endpoint para Envio de Mensagem
+
+```bash
+POST https://{SEU_DOMINIO}/message/sendText/{INSTANCE_NAME}
+
+Headers:
+  Content-Type: application/json
+  apikey: {SUA_API_KEY}
+
+Body:
+{
+  "number": "5585999999999",
+  "text": "Sua mensagem aqui..."
+}
+```
+
+### Exemplo no N8N (HTTP Request Node)
+
+```json
+{
+  "method": "POST",
+  "url": "https://evolution.seudominio.com/message/sendText/kitesurf-bot",
+  "headers": {
+    "Content-Type": "application/json",
+    "apikey": "{{ $credentials.evolutionApiKey }}"
+  },
+  "body": {
+    "number": "5585999999999",
+    "text": "{{ $json.mensagemFormatada }}"
+  }
+}
+```
+
+---
+
+## Checklist de Implementação
+
+- [ ] Configurar Evolution API no Portainer/Docker
+- [ ] Conectar WhatsApp via QR Code
+- [ ] Criar workflow N8N para relatório diário
+- [ ] Testar chamada Open-Meteo para spots do Ceará
+- [ ] Implementar lógica de classificação de vento
+- [ ] Configurar alertas de condições ideais
+- [ ] Obter links das câmeras KiteRadar (se possível)
+- [ ] Testar envio de mensagens WhatsApp
+- [ ] Ajustar thresholds conforme feedback
