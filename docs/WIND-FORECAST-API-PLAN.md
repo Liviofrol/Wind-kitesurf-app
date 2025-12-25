@@ -534,17 +534,99 @@ function getTipoVentoEmoji(tipo) {
 
 ---
 
-## Links das Câmeras ao Vivo (Exemplos)
+## Streaming de Câmeras KiteRadar (Descoberto!)
 
-Para incluir na mensagem, você precisará dos links permanentes das câmeras:
+### Estrutura do Endpoint HLS
 
-| Spot | Plataforma | Exemplo de Link |
-|------|------------|-----------------|
-| Cumbuco | KiteRadar | `https://view.kiteradar.com.br/camera/cumbuco` |
-| Jericoacoara | Clima ao Vivo | `https://climaaovivo.com.br/ce/jericoacoara` |
-| Taíba | KiteRadar | Verificar disponibilidade |
+O KiteRadar usa **HLS (HTTP Live Streaming)** para as câmeras ao vivo:
 
-> **Ação Necessária**: Verificar com KiteRadar os links permanentes das câmeras ou usar a API para gerar links dinâmicos.
+```
+Servidor: cam1.kiteradar.com.br:8000
+Protocolo: HLS (HTTP Live Streaming)
+Formato: MPEG-TS (.ts segments)
+```
+
+### URL Pattern
+
+```
+http://cam{N}.kiteradar.com.br:8000/live/{SPOT_ID}/index.m3u8
+```
+
+### Spots Identificados
+
+| Spot ID | Nome Provável | URL da Câmera |
+|---------|---------------|---------------|
+| `cofecoce` | Spot CE (Ceará) | `http://cam1.kiteradar.com.br:8000/live/cofecoce/index.m3u8` |
+
+### Exemplo de Requisição (descoberto via interceptação)
+
+```bash
+# Segmento de stream (.ts)
+curl 'http://cam1.kiteradar.com.br:8000/live/cofecoce/index27995.ts' \
+  -H 'Host: cam1.kiteradar.com.br:8000' \
+  -H 'Accept: */*' \
+  -H 'User-Agent: AppleCoreMedia/1.0.0.22G100 (iPhone; U; CPU OS 18_6_2 like Mac OS X; en_us)'
+
+# Playlist principal (m3u8)
+curl 'http://cam1.kiteradar.com.br:8000/live/cofecoce/index.m3u8'
+```
+
+### Como Usar na Mensagem WhatsApp
+
+Para incluir o link da câmera ao vivo, você pode:
+
+**Opção 1: Link direto para o stream (players que suportam HLS)**
+```
+📹 Câmera ao vivo:
+http://cam1.kiteradar.com.br:8000/live/cofecoce/index.m3u8
+```
+
+**Opção 2: Criar uma página web simples com player HLS**
+```html
+<!-- player.html no seu servidor -->
+<video id="video" controls autoplay></video>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script>
+  var video = document.getElementById('video');
+  var hls = new Hls();
+  hls.loadSource('http://cam1.kiteradar.com.br:8000/live/cofecoce/index.m3u8');
+  hls.attachMedia(video);
+</script>
+```
+
+**Opção 3: Link para o app/dashboard KiteRadar**
+```
+📹 Ver no KiteRadar:
+https://view.kiteradar.com.br
+```
+
+### Descobrir Mais Spots
+
+Para descobrir outros spot IDs do KiteRadar, você pode:
+
+1. Usar o app KiteRadar e interceptar o tráfego (como você fez)
+2. Tentar variações comuns: `cumbuco`, `taiba`, `paracuru`, `jeri`, etc.
+3. Verificar se há um endpoint de listagem de spots
+
+### Próximos Passos - Câmeras
+
+- [ ] Testar URL `http://cam1.kiteradar.com.br:8000/live/cofecoce/index.m3u8`
+- [ ] Descobrir spot IDs de outros locais (Cumbuco, Taíba, Jeri)
+- [ ] Verificar se há outros servidores (cam2, cam3, etc.)
+- [ ] Criar página HTML com player HLS para embedar na mensagem
+
+---
+
+## Links das Câmeras Descobertos
+
+| Spot | Stream URL (HLS) | Status |
+|------|------------------|--------|
+| CE (cofecoce) | `http://cam1.kiteradar.com.br:8000/live/cofecoce/index.m3u8` | ✅ Descoberto |
+| Cumbuco | A descobrir | ⏳ |
+| Taíba | A descobrir | ⏳ |
+| Jericoacoara | A descobrir | ⏳ |
+
+> **Nota**: Os streams HLS podem não abrir diretamente no WhatsApp. Recomenda-se criar uma landing page com player ou usar o link do app KiteRadar.
 
 ---
 
