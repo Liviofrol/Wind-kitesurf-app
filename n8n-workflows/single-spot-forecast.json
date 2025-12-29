@@ -1,0 +1,244 @@
+{
+  "name": "Single Spot Forecast - Cumbuco",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6,12,18 * * *"
+            }
+          ]
+        }
+      },
+      "id": "trigger-001",
+      "name": "3x Daily Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.open-meteo.com/v1/forecast",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "latitude",
+              "value": "-3.6261"
+            },
+            {
+              "name": "longitude",
+              "value": "-38.7358"
+            },
+            {
+              "name": "hourly",
+              "value": "wind_speed_10m,wind_direction_10m,wind_gusts_10m,temperature_2m,cloud_cover"
+            },
+            {
+              "name": "current",
+              "value": "wind_speed_10m,wind_direction_10m,wind_gusts_10m"
+            },
+            {
+              "name": "wind_speed_unit",
+              "value": "kn"
+            },
+            {
+              "name": "timezone",
+              "value": "America/Fortaleza"
+            },
+            {
+              "name": "forecast_days",
+              "value": "3"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "openmeteo-001",
+      "name": "Fetch Cumbuco Weather",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Simple weather processing for Cumbuco\nconst weather = $input.first().json;\nconst current = weather.current;\nconst hourly = weather.hourly;\n\n// Direction helpers\nconst cardinals = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];\nconst arrows = ['↓', '↙', '←', '↖', '↑', '↗', '→', '↘'];\n\nconst dirIndex = Math.round(current.wind_direction_10m / 45) % 8;\nconst cardinal = cardinals[dirIndex];\nconst arrow = arrows[dirIndex];\n\n// Classification for NE-SW beach (Cumbuco)\nlet diff = Math.abs(current.wind_direction_10m - 135);\nif (diff > 180) diff = 360 - diff;\n\nlet classification;\nif (diff <= 30) classification = 'MARAL';\nelse if (diff >= 150) classification = 'TERRAL';\nelse if (diff <= 60) classification = 'MARAL-LATERAL';\nelse if (diff >= 120) classification = 'TERRAL-LATERAL';\nelse classification = 'LATERAL';\n\n// Status\nconst windSpeed = Math.round(current.wind_speed_10m);\nconst windGusts = Math.round(current.wind_gusts_10m);\n\nlet status, emoji;\nif (windSpeed < 12) { status = 'FRACO'; emoji = '⚪'; }\nelse if (windSpeed > 35 || classification === 'TERRAL') { status = 'PERIGOSO'; emoji = '🔴'; }\nelse if (windSpeed >= 18 && windSpeed <= 28) { status = 'EXCELENTE'; emoji = '🟢'; }\nelse if (windSpeed >= 14) { status = 'BOM'; emoji = '🟡'; }\nelse { status = 'MODERADO'; emoji = '🟠'; }\n\n// Format hourly data for key times\nconst keyHours = [6, 9, 12, 15, 18];\nconst hourlyData = keyHours.map(h => {\n  const idx = hourly.time.findIndex(t => new Date(t).getHours() === h);\n  if (idx === -1) return null;\n  return {\n    hour: h,\n    speed: Math.round(hourly.wind_speed_10m[idx]),\n    gusts: Math.round(hourly.wind_gusts_10m[idx]),\n    temp: Math.round(hourly.temperature_2m[idx]),\n    dir: Math.round(hourly.wind_direction_10m[idx])\n  };\n}).filter(Boolean);\n\nreturn {\n  spot: 'Cumbuco',\n  windSpeed,\n  windGusts,\n  cardinal,\n  arrow,\n  classification,\n  status,\n  emoji,\n  hourlyData,\n  isGoodCondition: windSpeed >= 14 && classification !== 'TERRAL'\n};"
+      },
+      "id": "process-001",
+      "name": "Process Weather",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "good-wind",
+              "leftValue": "={{ $json.isGoodCondition }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-001",
+      "name": "Good Conditions?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format message for good conditions\nconst d = $input.first().json;\nconst date = new Date().toLocaleDateString('pt-BR');\nconst arrows = ['↓', '↙', '←', '↖', '↑', '↗', '→', '↘'];\n\nlet msg = `🌊 *PREVISÃO KITESURF* - ${date}\\n`;\nmsg += `━━━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\nmsg += `📍 *CUMBUCO*\\n`;\nmsg += `   💨 ${d.windSpeed} kn (${d.cardinal}) ${d.arrow}\\n`;\nmsg += `   📐 ${d.classification} ✅\\n`;\nmsg += `   🌬️ Rajadas: ${d.windGusts} kn\\n`;\nmsg += `   ${d.emoji} *${d.status}*\\n\\n`;\n\nmsg += `⏰ *Previsão Horária:*\\n`;\nfor (const h of d.hourlyData) {\n  const arr = arrows[Math.round(h.dir / 45) % 8];\n  msg += `   ${String(h.hour).padStart(2, '0')}h │ ${h.speed}kn ${arr} │ ${h.gusts}kn │ ${h.temp}°\\n`;\n}\n\nmsg += `\\n🪁 Bons ventos!`;\n\nreturn { message: msg };"
+      },
+      "id": "format-good-001",
+      "name": "Format Good Conditions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format message for poor conditions\nconst d = $input.first().json;\nconst date = new Date().toLocaleDateString('pt-BR');\n\nlet msg = `⚪ *Condições Fracas* - ${date}\\n\\n`;\nmsg += `📍 Cumbuco: ${d.windSpeed}kn (${d.cardinal})\\n`;\nmsg += `📐 ${d.classification}\\n`;\nmsg += `⚠️ Status: ${d.status}\\n\\n`;\nmsg += `Aguarde próxima atualização...`;\n\nreturn { message: msg, skipSend: true };"
+      },
+      "id": "format-poor-001",
+      "name": "Format Poor Conditions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/{{ $env.EVOLUTION_INSTANCE }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{ $env.WHATSAPP_NUMBER }}\",\n  \"text\": {{ JSON.stringify($json.message) }}\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "evolution-001",
+      "name": "Send WhatsApp Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 200]
+    },
+    {
+      "parameters": {},
+      "id": "noop-001",
+      "name": "Skip Send",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1200, 400]
+    }
+  ],
+  "connections": {
+    "3x Daily Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Cumbuco Weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Cumbuco Weather": {
+      "main": [
+        [
+          {
+            "node": "Process Weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Weather": {
+      "main": [
+        [
+          {
+            "node": "Good Conditions?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Good Conditions?": {
+      "main": [
+        [
+          {
+            "node": "Format Good Conditions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Poor Conditions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Good Conditions": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Poor Conditions": {
+      "main": [
+        [
+          {
+            "node": "Skip Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Fortaleza"
+  }
+}

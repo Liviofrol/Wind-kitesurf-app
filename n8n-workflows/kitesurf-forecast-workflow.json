@@ -1,0 +1,257 @@
+{
+  "name": "Kitesurf Wind Forecast - Open-Meteo + Evolution API",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      },
+      "id": "d1a2b3c4-0001-4000-8000-000000000001",
+      "name": "Daily 6AM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ [\n  { \"name\": \"Cumbuco\", \"lat\": -3.6261, \"lon\": -38.7358, \"orientation\": \"NE-SW\" },\n  { \"name\": \"Taíba\", \"lat\": -3.5117, \"lon\": -38.9056, \"orientation\": \"N-S\" },\n  { \"name\": \"Paracuru\", \"lat\": -3.4067, \"lon\": -39.0333, \"orientation\": \"NE-SW\" },\n  { \"name\": \"Jericoacoara\", \"lat\": -2.7975, \"lon\": -40.5142, \"orientation\": \"NE-SW\" },\n  { \"name\": \"Preá\", \"lat\": -2.8000, \"lon\": -40.4167, \"orientation\": \"NE-SW\" }\n] }}"
+      },
+      "id": "d1a2b3c4-0002-4000-8000-000000000002",
+      "name": "Kitesurf Spots",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "d1a2b3c4-0003-4000-8000-000000000003",
+      "name": "Loop Over Spots",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.open-meteo.com/v1/forecast",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "latitude",
+              "value": "={{ $json.lat }}"
+            },
+            {
+              "name": "longitude",
+              "value": "={{ $json.lon }}"
+            },
+            {
+              "name": "hourly",
+              "value": "wind_speed_10m,wind_direction_10m,wind_gusts_10m,temperature_2m,cloud_cover"
+            },
+            {
+              "name": "current",
+              "value": "wind_speed_10m,wind_direction_10m,wind_gusts_10m"
+            },
+            {
+              "name": "wind_speed_unit",
+              "value": "kn"
+            },
+            {
+              "name": "timezone",
+              "value": "America/Fortaleza"
+            },
+            {
+              "name": "forecast_days",
+              "value": "3"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "d1a2b3c4-0004-4000-8000-000000000004",
+      "name": "Open-Meteo API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process Weather Data for Kitesurf\nconst spot = $('Loop Over Spots').item.json;\nconst weather = $input.first().json;\n\n// Helper functions\nfunction getCardinalDirection(degrees) {\n  const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];\n  const index = Math.round(degrees / 45) % 8;\n  return directions[index];\n}\n\nfunction getWindArrow(degrees) {\n  const arrows = ['↓', '↙', '←', '↖', '↑', '↗', '→', '↘'];\n  const index = Math.round(degrees / 45) % 8;\n  return arrows[index];\n}\n\nfunction classifyWindDirection(windDeg, beachOrientation) {\n  const orientations = {\n    'N-S': 90,\n    'NE-SW': 135,\n    'E-W': 180,\n    'NW-SE': 45\n  };\n\n  const perpMar = orientations[beachOrientation] || 90;\n  let diff = Math.abs(windDeg - perpMar);\n  if (diff > 180) diff = 360 - diff;\n\n  if (diff <= 30) return 'MARAL';\n  if (diff >= 150) return 'TERRAL';\n  if (diff <= 60) return 'MARAL-LATERAL';\n  if (diff >= 120) return 'TERRAL-LATERAL';\n  return 'LATERAL';\n}\n\nfunction getStatus(windSpeed, classification) {\n  if (windSpeed < 12) return { status: 'FRACO', emoji: '⚪' };\n  if (windSpeed > 35) return { status: 'PERIGOSO', emoji: '🔴' };\n  if (classification === 'TERRAL' && windSpeed > 20) return { status: 'PERIGOSO', emoji: '🔴' };\n  if (windSpeed >= 18 && windSpeed <= 28 &&\n      ['LATERAL', 'MARAL-LATERAL', 'MARAL'].includes(classification)) {\n    return { status: 'EXCELENTE', emoji: '🟢' };\n  }\n  if (windSpeed >= 14 && windSpeed <= 30) return { status: 'BOM', emoji: '🟡' };\n  return { status: 'MODERADO', emoji: '🟠' };\n}\n\nfunction findBestWindow(times, speeds, gusts) {\n  let bestStart = -1;\n  let bestEnd = -1;\n\n  for (let i = 0; i < times.length; i++) {\n    const hour = new Date(times[i]).getHours();\n    if (hour >= 6 && hour <= 18 && speeds[i] >= 14 && speeds[i] <= 30 && gusts[i] < 40) {\n      if (bestStart === -1) bestStart = hour;\n      bestEnd = hour;\n    }\n  }\n\n  if (bestStart !== -1) {\n    return `${bestStart}h - ${bestEnd}h`;\n  }\n  return null;\n}\n\n// Process current conditions\nconst current = weather.current;\nconst hourly = weather.hourly;\n\nconst windSpeed = Math.round(current.wind_speed_10m);\nconst windGusts = Math.round(current.wind_gusts_10m);\nconst windDir = current.wind_direction_10m;\nconst cardinal = getCardinalDirection(windDir);\nconst arrow = getWindArrow(windDir);\nconst classification = classifyWindDirection(windDir, spot.orientation);\nconst { status, emoji } = getStatus(windSpeed, classification);\n\n// Get today's forecasts\nconst todayTimes = hourly.time.slice(0, 24);\nconst todaySpeeds = hourly.wind_speed_10m.slice(0, 24);\nconst todayGusts = hourly.wind_gusts_10m.slice(0, 24);\nconst bestWindow = findBestWindow(todayTimes, todaySpeeds, todayGusts);\n\nconst maxSpeed = Math.round(Math.max(...todaySpeeds));\nconst maxGusts = Math.round(Math.max(...todayGusts));\n\n// Build hourly forecast for key hours\nconst keyHours = [6, 9, 12, 15, 18];\nconst hourlyForecast = keyHours.map(h => {\n  const idx = hourly.time.findIndex(t => new Date(t).getHours() === h);\n  if (idx === -1) return null;\n  return {\n    hour: h,\n    speed: Math.round(hourly.wind_speed_10m[idx]),\n    gusts: Math.round(hourly.wind_gusts_10m[idx]),\n    direction: hourly.wind_direction_10m[idx],\n    temp: Math.round(hourly.temperature_2m[idx]),\n    cloud: hourly.cloud_cover[idx]\n  };\n}).filter(Boolean);\n\nreturn {\n  spot: spot.name,\n  orientation: spot.orientation,\n  current: {\n    windSpeed,\n    windGusts,\n    windDir,\n    cardinal,\n    arrow,\n    classification,\n    status,\n    statusEmoji: emoji\n  },\n  today: {\n    maxSpeed,\n    maxGusts,\n    bestWindow\n  },\n  hourlyForecast,\n  isGoodCondition: windSpeed >= 14 && classification !== 'TERRAL' && windGusts < 40\n};"
+      },
+      "id": "d1a2b3c4-0005-4000-8000-000000000005",
+      "name": "Process Weather Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format WhatsApp Message\nconst data = $input.first().json;\nconst date = new Date().toLocaleDateString('pt-BR');\n\nfunction getWindArrow(degrees) {\n  const arrows = ['↓', '↙', '←', '↖', '↑', '↗', '→', '↘'];\n  const index = Math.round(degrees / 45) % 8;\n  return arrows[index];\n}\n\nlet message = `🌊 *PREVISÃO KITESURF* - ${date}\\n`;\nmessage += `━━━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\n\nmessage += `📍 *${data.spot.toUpperCase()}*\\n`;\nmessage += `   💨 ${data.current.windSpeed} kn (${data.current.cardinal}) ${data.current.arrow}\\n`;\nmessage += `   📐 ${data.current.classification} `;\nmessage += data.current.classification !== 'TERRAL' ? '✅\\n' : '⚠️\\n';\nmessage += `   🌬️ Rajadas: ${data.current.windGusts} kn\\n`;\nmessage += `   ${data.current.statusEmoji} Status: *${data.current.status}*\\n\\n`;\n\nmessage += `⏰ *Previsão Horária:*\\n`;\nmessage += `┌────┬────────┬──────┬─────┐\\n`;\nmessage += `│ HR │  VENTO │ RAJ  │ T°C │\\n`;\nmessage += `├────┼────────┼──────┼─────┤\\n`;\n\nfor (const h of data.hourlyForecast) {\n  const hr = String(h.hour).padStart(2, '0');\n  const spd = String(h.speed).padStart(2, ' ');\n  const gst = String(h.gusts).padStart(2, ' ');\n  const tmp = String(h.temp).padStart(2, ' ');\n  const arr = getWindArrow(h.direction);\n  message += `│ ${hr}h│ ${spd}kn ${arr} │ ${gst}kn│ ${tmp}° │\\n`;\n}\n\nmessage += `└────┴────────┴──────┴─────┘\\n\\n`;\n\nif (data.today.bestWindow) {\n  message += `🎯 *Melhor janela:* ${data.today.bestWindow}\\n`;\n}\n\nmessage += `📊 Max: ${data.today.maxSpeed}kn / Raj: ${data.today.maxGusts}kn\\n\\n`;\nmessage += `🪁 Bons ventos!`;\n\nreturn {\n  message,\n  spotName: data.spot,\n  isGoodCondition: data.isGoodCondition\n};"
+      },
+      "id": "d1a2b3c4-0006-4000-8000-000000000006",
+      "name": "Format WhatsApp Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/{{ $env.EVOLUTION_INSTANCE }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{ $env.WHATSAPP_NUMBER }}\",\n  \"text\": {{ JSON.stringify($json.message) }}\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "d1a2b3c4-0007-4000-8000-000000000007",
+      "name": "Send WhatsApp via Evolution API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1320, 300]
+    },
+    {
+      "parameters": {},
+      "id": "d1a2b3c4-0008-4000-8000-000000000008",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1540, 300],
+      "webhookId": "wait-webhook"
+    }
+  ],
+  "connections": {
+    "Daily 6AM Trigger": {
+      "main": [
+        [
+          {
+            "node": "Kitesurf Spots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kitesurf Spots": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Spots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Spots": {
+      "main": [
+        [
+          {
+            "node": "Open-Meteo API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open-Meteo API": {
+      "main": [
+        [
+          {
+            "node": "Process Weather Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Weather Data": {
+      "main": [
+        [
+          {
+            "node": "Format WhatsApp Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format WhatsApp Message": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp via Evolution API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp via Evolution API": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Spots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "America/Fortaleza"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "kitesurf"
+    },
+    {
+      "name": "weather"
+    },
+    {
+      "name": "whatsapp"
+    }
+  ],
+  "triggerCount": 1,
+  "versionId": "1"
+}
